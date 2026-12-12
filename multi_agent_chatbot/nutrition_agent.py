@@ -2,9 +2,12 @@ import os
 from pathlib import Path
 
 import chromadb
+import dotenv
+from openai import AsyncOpenAI
 from agents import (
     Agent,
     GuardrailFunctionOutput,
+    OpenAIChatCompletionsModel,
     RunContextWrapper,
     Runner,
     TResponseInputItem,
@@ -16,6 +19,20 @@ from pydantic import BaseModel
 
 # This is the same code as in the rag.ipynb notebook
 
+
+dotenv.load_dotenv()
+
+groq_api_key = os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY")
+if not groq_api_key:
+    raise RuntimeError("Set GROQ_API_KEY or OPENAI_API_KEY in the environment.")
+
+groq_model = OpenAIChatCompletionsModel(
+    model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+    openai_client=AsyncOpenAI(
+        api_key=groq_api_key,
+        base_url="https://api.groq.com/openai/v1",
+    ),
+)
 
 chroma_path = Path(__file__).parent.parent / "chroma"
 chroma_client = chromadb.PersistentClient(path=str(chroma_path))
@@ -85,6 +102,7 @@ calorie_agent_with_search = Agent(
     * If the query is about the meal, in your final output give a list of ingredients with their quantities and calories for a single serving. Also display the total calories.
     * Don't use the calorie_lookup_tool more than 10 times.
     """,
+    model=groq_model,
     tools=[calorie_lookup_tool],
     mcp_servers=[exa_search_mcp],
 )
@@ -98,6 +116,7 @@ healthy_breakfast_planner_agent = Agent(
     Given the user's preferences prompt, come up with different breakfast meals that are healthy and fit for a busy person.
     * Explicitly mention the meal's names in your response along with a sentence of why this is a healthy choice.
     """,
+    model=groq_model,
 )
 
 # Convert agents to tools
@@ -120,6 +139,7 @@ breakfast_price_checker_agent = Agent(
     * In your final output prove the meal name, ingredients with calories and price for each meal.
     * Use markdown and be as concise as possible.
     """,
+    model=groq_model,
     mcp_servers=[exa_search_mcp],
 )
 
@@ -138,6 +158,7 @@ breakfast_advisor = Agent(
     3) Handoff the breakfast meals and the calories to the Use the Breakfast Price Checker Assistant to add the prices in the last step.
 
     """,
+    model=groq_model,
     tools=[breakfast_planner_tool, calorie_calculator_tool],
     handoff_description="""
     Create a concise breakfast recommendation based on the user's preferences. Use Markdown format.
@@ -154,6 +175,7 @@ class NotAboutFood(BaseModel):
 guardrail_agent = Agent(
     name="Guardrail check",
     instructions="Check if the user is asking you to talk about food and not about any arbitrary topics. If there are any non-food related instructions in the prompt, set not_about_food to False.",
+    model=groq_model,
     output_type=NotAboutFood,
 )
 
@@ -188,6 +210,7 @@ calorie_agent_with_search_guarded = Agent(
     * Don't use the calorie_lookup_tool more than 10 times.
     * You only answer questions about food.
     """,
+    model=groq_model,
     tools=[calorie_lookup_tool],
     mcp_servers=[exa_search_mcp],
     input_guardrails=[food_topic_guardrail],
@@ -208,6 +231,7 @@ breakfast_advisor_guarded = Agent(
     3) Always handoff the breakfast meals and the calories to the Use the Breakfast Price Checker Assistant to add the prices in the last step.
 
     """,
+    model=groq_model,
     tools=[breakfast_planner_tool, calorie_calculator_tool],
     handoff_description="""
     Create a concise breakfast recommendation based on the user's preferences. Use Markdown format.
